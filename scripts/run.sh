@@ -93,17 +93,23 @@ extract_tunnel_url() {
     grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -n 1 || true
 }
 
-# PID of the background cloudflared, killed by stop_tunnel when the script exits
+# PIDs of the background cloudflared and header proxy, killed by stop_helpers when the script exits
 tunnel_pid=""
+proxy_pid=""
 
-# Kills cloudflared if it is still running
-stop_tunnel() {
-    if [[ -z $tunnel_pid ]]; then
-        return 0
-    fi
-    kill "$tunnel_pid" 2>/dev/null || true
-    wait "$tunnel_pid" 2>/dev/null || true
+# Kills cloudflared and the header proxy if they are still running
+stop_helpers() {
+    local pid
+    # Skip whichever was never started
+    for pid in "$tunnel_pid" "$proxy_pid"; do
+        if [[ -z $pid ]]; then
+            continue
+        fi
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
     tunnel_pid=""
+    proxy_pid=""
 }
 
 # Waits up to 30 s for cloudflared to log its address and prints it; fails if it never does
@@ -124,22 +130,31 @@ wait_for_tunnel_url() {
     fail "No tunnel address after 30 seconds. Check your connection and try again."
 }
 
-# online mode: opens a Cloudflare quick tunnel to port 8001, points config.bzg at it and starts the app
+# online mode: opens a Cloudflare quick tunnel, points config.bzg at it and starts the app.
+# cloudflared -> header proxy on 8002 -> bonezegei on 8001 (see scripts/ws-header-proxy.js)
 run_online() {
     local log="${TMPDIR:-/tmp}/jmeet-cloudflared.log" url
     check_common
     if ! command -v cloudflared >/dev/null 2>&1; then
         fail "cloudflared isn't installed or isn't on PATH."
     fi
+    if ! command -v node >/dev/null 2>&1; then
+        fail "node isn't installed or isn't on PATH."
+    fi
+
+    # Ctrl+C or kill exits through the EXIT trap, which stops cloudflared and the proxy
+    trap stop_helpers EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    # The Linux http package needs Sec-WebSocket-* header casing that cloudflared doesn't send
+    node scripts/ws-header-proxy.js 8002 8001 &
+    proxy_pid=$!
 
     rm -f "$log"
     # --config /dev/null skips ~/.cloudflared/config.yml, whose catch-all rule 404s quick tunnels
-    cloudflared tunnel --config /dev/null --url http://localhost:8001 2>"$log" &
+    cloudflared tunnel --config /dev/null --url http://127.0.0.1:8002 2>"$log" &
     tunnel_pid=$!
-    # Ctrl+C or kill exits through the EXIT trap, which stops cloudflared
-    trap stop_tunnel EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
 
     url="$(wait_for_tunnel_url "$log")"
     write_config "$url"

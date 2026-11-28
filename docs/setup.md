@@ -34,22 +34,21 @@ chmod +x ~/.local/bin/cloudflared
 cloudflared --version
 ```
 
-**OAuth callbacks for local mode.** Local mode serves `http://localhost:8001`, so the providers must accept that address:
-
-- Create a **separate dev GitHub OAuth app** with the callback `http://localhost:8001/github-callback`. A GitHub OAuth app has one callback URL, and the main app's callback stays on the tunnel. Put the dev app's ID and secret in your own `config.bzg` only.
-- Add `http://localhost:8001/google-callback` to the Google client's redirect URIs. Google accepts plain `http` for `localhost`.
-
 **Run it:**
 
 ```bash
-# local: http://localhost:8001, no tunnel
-npm run local:linux
-
 # online: Cloudflare quick tunnel, prints https://<random>.trycloudflare.com
 npm run online:linux
+
+# local: http://localhost:8001, no tunnel (sign-in doesn't work yet, see below)
+npm run local:linux
 ```
 
-Both modes write `useTunnel = 1`, `tunnelPort = 8001`, `baseUrl` and the two redirect URIs into `config.bzg`, then print the callbacks. Online mode logs cloudflared to `${TMPDIR:-/tmp}/jmeet-cloudflared.log`, and Ctrl+C stops the app and the tunnel together. The session cookie is `Secure`, which browsers allow on `http://localhost` because they treat `localhost` as a secure context.
+Both modes write `useTunnel = 1`, `tunnelPort = 8001`, `baseUrl` and the two redirect URIs into `config.bzg`, then print the callbacks. Online mode logs cloudflared to `${TMPDIR:-/tmp}/jmeet-cloudflared.log`, and Ctrl+C stops the app, the tunnel and the proxy together.
+
+**Online mode runs a small proxy.** The path is cloudflared → `scripts/ws-header-proxy.js` on port 8002 → the app on 8001. cloudflared forwards the WebSocket handshake with the header name `Sec-Websocket-Key`, but the Linux `http` package only accepts `Sec-WebSocket-Key` and drops the connection. Without the proxy, sign-in works but Join call never connects, and the page ends with "Disconnected. The call may be full or your session expired." The proxy restores the `Sec-WebSocket-*` casing on upgrades and passes everything else through unchanged. It needs `node`, which `npm` already brings.
+
+**Local mode can't sign in yet.** The `http` package's `oauthStart` only accepts `https://` redirect URIs. With `http://localhost:8001/...` callbacks, `/login/google` and `/login/github` answer "Could not start Google login." / "Could not start GitHub login.". Use online mode to sign in.
 
 There's no local HTTPS mode on Linux. The fallback below listens on port 443, which needs root on Linux, and `http://localhost` already counts as a secure context for camera, microphone and screen sharing.
 

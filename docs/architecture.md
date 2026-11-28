@@ -48,7 +48,7 @@ A `signal` whose JSON is longer than 3000 characters is split into `{type: "chun
 app.bzg              Server (starter + static files + media relay)
 config.example.bzg   Key template; the real config.bzg is gitignored
 public/              index.html, style.css, jmeet-core.js (tested logic), 404.html
-scripts/             Syntax check and node:test tests (CI only)
+scripts/             Launchers (local/online .ps1, run.sh, ws-header-proxy.js), syntax check, node:test tests
 cert/                Your certificate and key for local HTTPS (gitignored)
 lib/                 http package from bzg install (gitignored)
 ```
